@@ -1,1 +1,37 @@
+apiVersion: 1
 
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    jsonData:
+      tracesToLogsV2:                      # span -> "Logs for this span"
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        customQuery: true
+        query: '{service_name=~".+"} | trace_id="${__span.traceId}"'
+      tracesToMetrics:                     # span -> related metrics
+        datasourceUid: prometheus
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      derivedFields:                       # log line -> "Open trace"
+        - name: trace_id
+          matcherType: label               # trace_id is structured metadata, not in the line
+          matcherRegex: trace_id
+          url: '$${__value.raw}'
+          datasourceUid: tempo
