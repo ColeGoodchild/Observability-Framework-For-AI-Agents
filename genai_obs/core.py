@@ -146,3 +146,48 @@ async def observed_astream(
             obs.add_chunk(chunk)
             if chunk.text:
                 yield chunk.text
+
+@contextmanager
+def observe_agent(name: str):
+    """Wrap one full agent run (all LLM calls + tools). Records end-to-end latency."""
+    start = time.perf_counter()
+    attrs = {"gen_ai.agent.name": name}
+    error_type: str | None = None
+    with tracer.start_as_current_span(
+        f"invoke_agent {name}",
+        attributes={"gen_ai.operation.name": "invoke_agent", **attrs},
+    ) as span:
+        try:
+            yield span
+        except Exception as e:
+            error_type = type(e).__qualname__
+            span.set_attribute("error.type", error_type)
+            raise  # start_as_current_span records the exception and sets ERROR status
+        finally:
+            metric_attrs = dict(attrs)
+            if error_type:
+                metric_attrs["error.type"] = error_type
+            m.workflow_duration.record(time.perf_counter() - start, metric_attrs)
+
+
+@contextmanager
+def observe_tool(name: str):
+    """Wrap one tool/function execution."""
+    start = time.perf_counter()
+    attrs = {"gen_ai.tool.name": name}
+    error_type: str | None = None
+    with tracer.start_as_current_span(
+        f"execute_tool {name}",
+        attributes={"gen_ai.operation.name": "execute_tool", **attrs},
+    ) as span:
+        try:
+            yield span
+        except Exception as e:
+            error_type = type(e).__qualname__
+            span.set_attribute("error.type", error_type)
+            raise
+        finally:
+            metric_attrs = dict(attrs)
+            if error_type:
+                metric_attrs["error.type"] = error_type
+            m.tool_duration.record(time.perf_counter() - start, metric_attrs)
